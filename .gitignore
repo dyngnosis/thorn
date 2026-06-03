@@ -1,0 +1,5 @@
+build/
+thorn
+*.o
+*.snap
+thorn_snapshot.jsonl

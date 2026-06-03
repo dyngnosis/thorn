@@ -1,0 +1,12 @@
+services:
+  thorn:
+    build: .
+    ports:
+      - "4006:4006"
+      - "4007:4007"
+    volumes:
+      - thorn_data:/data
+    restart: unless-stopped
+
+volumes:
+  thorn_data:
