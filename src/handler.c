@@ -213,7 +213,7 @@ void handler_topic_detail(conn_t *c, const http_req_t *req,
 
 void handler_topic_delete(conn_t *c, const http_req_t *req,
                            const char *topic_name) {
-    (void)req;
+    if (!http_require_management_auth(c, req)) return;
     int r = broker_clear_retained(&g_broker, topic_name);
     if (r == 0) {
         http_respond_json(c, 200, "{\"cleared\":true}");
@@ -274,7 +274,7 @@ void handler_clients_list(conn_t *c, const http_req_t *req) {
 
 void handler_client_disconnect(conn_t *c, const http_req_t *req,
                                 const char *client_id) {
-    (void)req;
+    if (!http_require_management_auth(c, req)) return;
     for (int i = 0; i < g_clients.count; i++) {
         conn_t *cl = g_clients.conns[i];
         if (!cl) continue;
