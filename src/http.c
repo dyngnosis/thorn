@@ -1,10 +1,13 @@
 #include "http.h"
+#include "auth.h"
 #include "handler.h"
 #include "util.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* ---------------------------------------------------------------------------
  * Response helpers
@@ -14,6 +17,8 @@ static const char *http_status_text(int status) {
     switch (status) {
         case 200: return "OK";
         case 204: return "No Content";
+        case 401: return "Unauthorized";
+        case 403: return "Forbidden";
         case 400: return "Bad Request";
         case 404: return "Not Found";
         case 405: return "Method Not Allowed";
@@ -47,9 +52,70 @@ void http_respond_json(conn_t *c, int status, const char *json) {
     http_respond(c, status, "application/json", json, json ? strlen(json) : 0);
 }
 
+int http_require_management_auth(conn_t *c, const http_req_t *req) {
+    if (!g_auth.enabled) {
+        http_respond_str(c, 403, "management auth not configured");
+        return 0;
+    }
+    if (!req->auth_present) {
+        http_respond_str(c, 401, "missing authorization");
+        return 0;
+    }
+    if (req->auth_error || !auth_check(&g_auth, req->auth_token)) {
+        http_respond_str(c, 403, "invalid authorization");
+        return 0;
+    }
+    return 1;
+}
+
 /* ---------------------------------------------------------------------------
  * Request parser
  * --------------------------------------------------------------------------- */
+
+static int is_ows(char c) {
+    return c == ' ' || c == '\t';
+}
+
+static int parse_authorization_value(const char *value, size_t vlen,
+                                     http_req_t *req) {
+    const char *start = value;
+    const char *end = value + vlen;
+
+    while (start < end && is_ows(*start)) start++;
+    while (end > start && is_ows(end[-1])) end--;
+
+    if (req->auth_present) {
+        req->auth_error = 1;
+        return 0;
+    }
+    req->auth_present = 1;
+
+    if ((size_t)(end - start) <= 6 || strncasecmp(start, "Bearer", 6) != 0 ||
+        (start + 6 < end && !is_ows(start[6]))) {
+        req->auth_error = 1;
+        return 0;
+    }
+
+    start += 6;
+    while (start < end && is_ows(*start)) start++;
+    while (end > start && is_ows(end[-1])) end--;
+
+    if (start == end || (size_t)(end - start) >= sizeof(req->auth_token)) {
+        req->auth_error = 1;
+        return 0;
+    }
+
+    for (const char *s = start; s < end; s++) {
+        if (iscntrl((unsigned char)*s) || is_ows(*s)) {
+            req->auth_error = 1;
+            return 0;
+        }
+    }
+
+    memcpy(req->auth_token, start, (size_t)(end - start));
+    req->auth_token[end - start] = '\0';
+    return 1;
+}
 
 /* Parse headers from buf; returns pointer past header section, or NULL. */
 static const char *parse_request(const char *buf, size_t len,
@@ -102,10 +168,11 @@ static const char *parse_request(const char *buf, size_t len,
         }
         if (!crlf) return NULL;
 
-        /* Look for Content-Length */
         size_t hlen = (size_t)(crlf - p);
         if (hlen > 16 && strncasecmp(p, "Content-Length:", 15) == 0) {
             req->content_length = atoi(p + 15);
+        } else if (hlen >= 14 && strncasecmp(p, "Authorization:", 14) == 0) {
+            parse_authorization_value(p + 14, hlen - 14, req);
         }
         p = crlf + 2;
     }
@@ -128,6 +195,10 @@ static void route(conn_t *c, http_req_t *req) {
 
     if (strcmp(clean_path, "/health") == 0) {
         handler_health(c, req);
+        return;
+    }
+
+    if (!http_require_management_auth(c, req)) {
         return;
     }
 
