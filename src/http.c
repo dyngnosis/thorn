@@ -220,6 +220,21 @@ static void route(conn_t *c, http_req_t *req) {
         return;
     }
 
+    /* /topics/{name}/clear */
+    if (strncmp(clean_path, "/topics/", 8) == 0) {
+        char *slash = strchr(clean_path + 8, '/');
+        if (slash && strcmp(slash, "/clear") == 0) {
+            *slash = '\0';
+            const char *topic_name = clean_path + 8;
+            if (strcmp(req->method, "POST") == 0) {
+                handler_topic_clear(c, req, topic_name);
+            } else {
+                http_respond_str(c, 405, "Method Not Allowed");
+            }
+            return;
+        }
+    }
+
     /* /topics/{name} */
     if (strncmp(clean_path, "/topics/", 8) == 0) {
         const char *topic_name = clean_path + 8;

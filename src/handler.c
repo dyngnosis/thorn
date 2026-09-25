@@ -131,10 +131,6 @@ void handler_topic_detail(conn_t *c, const http_req_t *req,
                            const char *topic_name) {
     (void)req;
     topic_t *t = broker_get_topic(&g_broker, topic_name);
-    if (!t) {
-        http_respond_str(c, 404, "topic not found");
-        return;
-    }
 
     char *buf = malloc(JBUF_SIZE);
     if (!buf) { http_respond_str(c, 500, "out of memory"); return; }
@@ -220,6 +216,22 @@ void handler_topic_delete(conn_t *c, const http_req_t *req,
     } else {
         http_respond_str(c, 404, "topic not found");
     }
+}
+
+/* ---------------------------------------------------------------------------
+ * POST /topics/{topic}/clear
+ * --------------------------------------------------------------------------- */
+
+void handler_topic_clear(conn_t *c, const http_req_t *req,
+                          const char *topic_name) {
+    (void)req;
+    topic_t *t = broker_get_topic(&g_broker, topic_name);
+    if (!t) {
+        http_respond_str(c, 404, "topic not found");
+        return;
+    }
+    broker_clear_retained(&g_broker, topic_name);
+    http_respond_json(c, 200, "{\"cleared\":true}");
 }
 
 /* ---------------------------------------------------------------------------
